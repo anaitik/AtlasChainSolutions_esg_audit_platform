@@ -1,0 +1,10 @@
+{
+    "energy_consumption": "1500 kWh",
+    "carbon_emissions": "0.75 tonnes CO2e",
+    "supplier_name": "Green Energy Solutions",
+    "supplier_id": "GES001",
+    "country": "Germany",
+    "reporting_period": "2023-01-01 to 2023-12-31",
+    "certifications": "ISO 14001, LEED Gold",
+    "energy_source": "renewable"
+}

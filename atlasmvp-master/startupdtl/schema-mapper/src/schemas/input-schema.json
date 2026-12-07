@@ -1,0 +1,34 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "type": "object",
+    "title": "Input Schema",
+    "description": "Schema for validating input data before mapping",
+    "properties": {
+        "data": {
+            "type": "object",
+            "description": "Input data object"
+        },
+        "mapping_rules": {
+            "type": "object",
+            "description": "Custom mapping rules",
+            "properties": {
+                "energy_field": {
+                    "type": "string",
+                    "description": "Field name for energy data"
+                },
+                "emission_field": {
+                    "type": "string",
+                    "description": "Field name for emission data"
+                },
+                "supplier_field": {
+                    "type": "string",
+                    "description": "Field name for supplier data"
+                },
+                "date_field": {
+                    "type": "string",
+                    "description": "Field name for date data"
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,453 @@
+I'll explain this Express.js router code line by line. This is the **API layer** that exposes the ERP connector functionality through REST endpoints.
+
+## Import Dependencies
+```javascript
+const express = require('express');
+const router = express.Router();
+const connectorManager = require('../services/connectorManager');
+const normalizationService = require('../services/normalizationService');
+const { apiResponseSchema } = require('../schemas/unifiedSchema');
+const logger = require('../utils/logger');
+```
+- **`express.Router()`**: Creates a modular router instance
+- **`connectorManager`**: Service that manages all ERP connectors
+- **`normalizationService`**: Handles data transformation
+- **`apiResponseSchema`**: Schema for validating API responses
+- **`logger`**: For API request logging
+
+## Error Handling Middleware
+```javascript
+const handleError = (res, error, operation) => {
+    logger.error(`API Error in ${operation}:`, error);
+
+    const response = {
+        success: false,
+        error: error.message || 'Internal server error',
+        timestamp: new Date().toISOString()
+    };
+
+    res.status(error.status || 500).json(response);
+};
+```
+
+**Key Features:**
+- **Standardized error format**: Consistent error response structure
+- **Logging**: Records errors with operation context
+- **Status codes**: Uses error.status or defaults to 500
+- **Timestamp**: Includes when error occurred
+
+## Success Response Middleware
+```javascript
+const formatSuccessResponse = (res, data, message = 'Success') => {
+    const response = {
+        success: true,
+        data,
+        message,
+        timestamp: new Date().toISOString()
+    };
+
+    res.json(response);
+};
+```
+
+**Standard Success Format:**
+```json
+{
+  "success": true,
+  "data": {...},
+  "message": "Success message",
+  "timestamp": "2024-01-15T10:30:00.000Z"
+}
+```
+
+## Health Check Endpoint
+```javascript
+router.get('/health', async(req, res) => {
+    try {
+        const connectors = connectorManager.getConnectors();
+        const healthStatus = {
+            status: 'healthy',
+            timestamp: new Date().toISOString(),
+            connectors: {}
+        };
+
+        // Check each connector's health
+        for (const [name, connector] of connectors) {
+            try {
+                const isHealthy = await connector.testConnection();
+                healthStatus.connectors[name] = {
+                    status: isHealthy ? 'healthy' : 'unhealthy',
+                    connected: connector.isConnected
+                };
+            } catch (error) {
+                healthStatus.connectors[name] = {
+                    status: 'unhealthy',
+                    connected: false,
+                    error: error.message
+                };
+            }
+        }
+
+        formatSuccessResponse(res, healthStatus, 'Health check completed');
+    } catch (error) {
+        handleError(res, error, 'health check');
+    }
+});
+```
+
+**Health Check Response:**
+```json
+{
+  "status": "healthy",
+  "timestamp": "2024-01-15T10:30:00.000Z",
+  "connectors": {
+    "odoo": {
+      "status": "healthy",
+      "connected": true
+    },
+    "datev": {
+      "status": "unhealthy", 
+      "connected": false,
+      "error": "Connection timeout"
+    }
+  }
+}
+```
+
+## Connectors Status Endpoint
+```javascript
+router.get('/connectors', async(req, res) => {
+    try {
+        const connectors = connectorManager.getConnectors();
+        const connectorStatus = [];
+
+        for (const [name, connector] of connectors) {
+            connectorStatus.push(connector.getStatus());
+        }
+
+        formatSuccessResponse(res, connectorStatus, 'Connector status retrieved');
+    } catch (error) {
+        handleError(res, error, 'get connectors');
+    }
+});
+```
+
+**Returns connector details:**
+- Connection status
+- Configuration (with sensitive data masked)
+- Last activity timestamp
+
+## Invoices Endpoint - Advanced Query Handling
+```javascript
+router.get('/invoices', async(req, res) => {
+    try {
+        const { system, ...filters } = req.query;
+        const connectors = connectorManager.getConnectors();
+        const allInvoices = [];
+
+        // If specific system requested, only fetch from that system
+        if (system) {
+            const connector = connectors.get(system);
+            if (!connector) {
+                return res.status(404).json({
+                    success: false,
+                    error: `Connector '${system}' not found`,
+                    timestamp: new Date().toISOString()
+                });
+            }
+
+            const invoices = await connector.fetchInvoices(filters);
+            allInvoices.push(...invoices);
+        } else {
+            // Fetch from all connectors
+            for (const [name, connector] of connectors) {
+                try {
+                    const invoices = await connector.fetchInvoices(filters);
+                    allInvoices.push(...invoices);
+                } catch (error) {
+                    logger.warn(`Failed to fetch invoices from ${name}:`, error.message);
+                }
+            }
+        }
+
+        formatSuccessResponse(res, allInvoices, `Retrieved ${allInvoices.length} invoices`);
+    } catch (error) {
+        handleError(res, error, 'fetch invoices');
+    }
+});
+```
+
+**Query Parameter Destructuring:**
+```javascript
+const { system, ...filters } = req.query;
+```
+- **`system`**: Extracted separately for connector selection
+- **`...filters`**: Collects all other query parameters into filters object
+
+**Usage Examples:**
+- `GET /api/invoices?system=odoo` - Only Odoo invoices
+- `GET /api/invoices?dateFrom=2024-01-01&status=approved` - All systems with filters
+- `GET /api/invoices?system=datev&amountMin=1000` - Specific system with filters
+
+## Purchase Orders Endpoint
+```javascript
+router.get('/purchase-orders', async(req, res) => {
+    try {
+        const { system, ...filters } = req.query;
+        const connectors = connectorManager.getConnectors();
+        const allOrders = [];
+
+        // If specific system requested, only fetch from that system
+        if (system) {
+            const connector = connectors.get(system);
+            if (!connector) {
+                return res.status(404).json({
+                    success: false,
+                    error: `Connector '${system}' not found`,
+                    timestamp: new Date().toISOString()
+                });
+            }
+
+            const orders = await connector.fetchPurchaseOrders(filters);
+            allOrders.push(...orders);
+        } else {
+            // Fetch from all connectors
+            for (const [name, connector] of connectors) {
+                try {
+                    const orders = await connector.fetchPurchaseOrders(filters);
+                    allOrders.push(...orders);
+                } catch (error) {
+                    logger.warn(`Failed to fetch purchase orders from ${name}:`, error.message);
+                }
+            }
+        }
+
+        formatSuccessResponse(res, allOrders, `Retrieved ${allOrders.length} purchase orders`);
+    } catch (error) {
+        handleError(res, error, 'fetch purchase orders');
+    }
+});
+```
+
+**Same pattern as invoices but for purchase orders**
+
+## Emissions Data Endpoint
+```javascript
+router.get('/emissions', async(req, res) => {
+    try {
+        const { system, ...filters } = req.query;
+        const connectors = connectorManager.getConnectors();
+        const allEmissions = [];
+
+        // If specific system requested, only fetch from that system
+        if (system) {
+            const connector = connectors.get(system);
+            if (!connector) {
+                return res.status(404).json({
+                    success: false,
+                    error: `Connector '${system}' not found`,
+                    timestamp: new Date().toISOString()
+                });
+            }
+
+            const emissions = await connector.fetchEmissions(filters);
+            allEmissions.push(...emissions);
+        } else {
+            // Fetch from all connectors
+            for (const [name, connector] of connectors) {
+                try {
+                    const emissions = await connector.fetchEmissions(filters);
+                    allEmissions.push(...emissions);
+                } catch (error) {
+                    logger.warn(`Failed to fetch emissions from ${name}:`, error.message);
+                }
+            }
+        }
+
+        formatSuccessResponse(res, allEmissions, `Retrieved ${allEmissions.length} emission records`);
+    } catch (error) {
+        handleError(res, error, 'fetch emissions');
+    }
+});
+```
+
+## Data Sending Endpoints
+
+### Send Invoice Data
+```javascript
+router.post('/invoices', async(req, res) => {
+    try {
+        const { system, data } = req.body;
+
+        if (!system || !data) {
+            return res.status(400).json({
+                success: false,
+                error: 'System and data are required',
+                timestamp: new Date().toISOString()
+            });
+        }
+
+        const connectors = connectorManager.getConnectors();
+        const connector = connectors.get(system);
+
+        if (!connector) {
+            return res.status(404).json({
+                success: false,
+                error: `Connector '${system}' not found`,
+                timestamp: new Date().toISOString()
+            });
+        }
+
+        const result = await connector.sendData('/api/v1/invoices', data, 'POST');
+        formatSuccessResponse(res, result, 'Invoice sent successfully');
+    } catch (error) {
+        handleError(res, error, 'send invoice');
+    }
+});
+```
+
+**Request Body Format:**
+```json
+{
+  "system": "odoo",
+  "data": {
+    "supplier_id": "SUP-001",
+    "amount": 1500.00,
+    "currency": "EUR"
+  }
+}
+```
+
+**Validation Steps:**
+1. **Check required fields**: `system` and `data`
+2. **Find connector**: Verify system exists
+3. **Send data**: Use connector's `sendData` method
+
+## Normalization Endpoint
+```javascript
+router.post('/normalize', async(req, res) => {
+    try {
+        const { data, dataType, sourceSystem } = req.body;
+
+        if (!data || !dataType || !sourceSystem) {
+            return res.status(400).json({
+                success: false,
+                error: 'Data, dataType, and sourceSystem are required',
+                timestamp: new Date().toISOString()
+            });
+        }
+
+        const normalizedData = normalizationService.normalize(data, dataType, sourceSystem);
+        formatSuccessResponse(res, normalizedData, 'Data normalized successfully');
+    } catch (error) {
+        handleError(res, error, 'normalize data');
+    }
+});
+```
+
+**Usage Example:**
+```javascript
+// Request
+POST /api/normalize
+{
+  "data": {
+    "partner_id": [1, "Supplier Name"],
+    "amount_total": "1500.00",
+    "state": "draft"
+  },
+  "dataType": "invoice",
+  "sourceSystem": "odoo"
+}
+
+// Response
+{
+  "supplier_id": "1",
+  "amount": 1500.00,
+  "status": "pending",
+  // ... normalized fields
+}
+```
+
+## Schema Documentation Endpoint
+```javascript
+router.get('/schema', (req, res) => {
+    try {
+        const schema = {
+            description: 'Unified JSON schema for ERP data',
+            fields: {
+                supplier_id: { type: 'string', required: true, description: 'Unique identifier for the supplier' },
+                invoice_id: { type: 'string', required: true, description: 'Unique identifier for the invoice/purchase order' },
+                document_type: { type: 'string', required: true, enum: ['invoice', 'purchase_order', 'emission_record'] },
+                status: { type: 'string', required: true, enum: ['pending', 'approved', 'rejected', 'paid', 'cancelled'] },
+                amount: { type: 'number', required: true, description: 'Total amount in base currency' },
+                currency: { type: 'string', default: 'EUR', description: 'ISO 4217 currency code' },
+                emission_tonnes: { type: 'number', description: 'CO2 emissions in tonnes (required for emission_record)' },
+                created_at: { type: 'string', required: true, format: 'ISO 8601', description: 'Document creation timestamp' },
+                updated_at: { type: 'string', required: true, format: 'ISO 8601', description: 'Last update timestamp' },
+                due_date: { type: 'string', format: 'ISO 8601', description: 'Payment due date' },
+                line_items: { type: 'array', description: 'Detailed line items' },
+                source_system: { type: 'string', required: true, description: 'Source ERP system' },
+                external_id: { type: 'string', required: true, description: 'Original ID from source system' },
+                metadata: { type: 'object', description: 'Additional system-specific data' },
+                tags: { type: 'array', description: 'Document tags for categorization' }
+            }
+        };
+
+        formatSuccessResponse(res, schema, 'Schema definition retrieved');
+    } catch (error) {
+        handleError(res, error, 'get schema');
+    }
+});
+```
+
+**Provides API documentation** for consumers to understand the data format.
+
+## Module Export
+```javascript
+module.exports = router;
+```
+- **Exports the router**: Can be mounted in main Express app
+
+## API Design Patterns:
+
+### 1. **RESTful Design**
+- **GET** for data retrieval
+- **POST** for data creation
+- **Clear resource naming**: `/invoices`, `/purchase-orders`, `/emissions`
+
+### 2. **Error Handling**
+- **Consistent error format**
+- **Appropriate HTTP status codes**
+- **Detailed error messages**
+
+### 3. **Query Flexibility**
+- **System-specific or cross-system queries**
+- **Filter parameters** for data selection
+- **Graceful degradation** when one system fails
+
+### 4. **Validation**
+- **Input validation** for required fields
+- **Schema validation** for data normalization
+- **Connector existence** checks
+
+### 5. **Logging & Monitoring**
+- **Structured logging** for all operations
+- **Health monitoring** for connectors
+- **Performance tracking** with timestamps
+
+## Complete API Summary:
+
+| Endpoint | Method | Purpose |
+|----------|--------|---------|
+| `/health` | GET | System and connector health status |
+| `/connectors` | GET | List available connectors |
+| `/invoices` | GET | Fetch invoices from ERP systems |
+| `/purchase-orders` | GET | Fetch purchase orders |
+| `/emissions` | GET | Fetch emissions data |
+| `/invoices` | POST | Send invoice data to ERP systems |
+| `/purchase-orders` | POST | Send purchase order data |
+| `/emissions` | POST | Send emissions data |
+| `/normalize` | POST | Normalize external data to unified format |
+| `/schema` | GET | Get unified schema documentation |
+
+This API provides a **comprehensive interface** for integrating with multiple ERP systems while maintaining consistency and reliability.

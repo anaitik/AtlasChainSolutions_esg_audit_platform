@@ -1,0 +1,121 @@
+# ESG Data Validation Ruleset
+# This YAML file defines the validation rules for ESG (Environmental, Social, Governance) data
+
+# Scoring weights for different validation dimensions
+weights:
+  completeness: 0.4      # 40% weight for data completeness
+  consistency: 0.4       # 40% weight for data consistency
+  source_reputation: 0.2 # 20% weight for source reputation
+
+# Status thresholds based on total score
+status_thresholds:
+  excellent: 90
+  good: 75
+  fair: 60
+  poor: 0
+
+# Completeness validation rules
+completeness:
+  required_fields:
+    - record_id
+    - company_name
+    - carbon_emissions
+    - renewable_energy_percentage
+    - employee_satisfaction_score
+    - diversity_index
+    - governance_score
+    - source
+    - reporting_date
+    - industry
+
+# Consistency validation rules
+consistency:
+  field_rules:
+    record_id:
+      type: string
+      format: '^[A-Z0-9-]+$'  # Alphanumeric with hyphens
+      constraints:
+        min_length: 5
+        max_length: 50
+    
+    company_name:
+      type: string
+      constraints:
+        min_length: 2
+        max_length: 100
+    
+    carbon_emissions:
+      type: float
+      constraints:
+        min: 0
+        max: 10000  # Reasonable upper limit for emissions
+    
+    renewable_energy_percentage:
+      type: float
+      constraints:
+        min: 0
+        max: 100
+    
+    employee_satisfaction_score:
+      type: float
+      constraints:
+        min: 1.0
+        max: 5.0
+    
+    diversity_index:
+      type: float
+      constraints:
+        min: 0.0
+        max: 1.0
+    
+    governance_score:
+      type: integer
+      constraints:
+        min: 0
+        max: 100
+    
+    source:
+      type: string
+      constraints:
+        enum:
+          - "verified_auditor"
+          - "company_report"
+          - "third_party_rating"
+          - "government_data"
+          - "industry_association"
+          - "self_reported"
+          - "unknown"
+    
+    reporting_date:
+      type: date
+      format: '^\\d{4}-\\d{2}-\\d{2}$'  # YYYY-MM-DD format
+    
+    industry:
+      type: string
+      constraints:
+        enum:
+          - "renewable_energy"
+          - "oil_gas"
+          - "manufacturing"
+          - "technology"
+          - "finance"
+          - "healthcare"
+          - "retail"
+          - "utilities"
+          - "transportation"
+          - "agriculture"
+          - "mining"
+          - "construction"
+          - "other"
+
+# Source reputation scoring
+source_reputation:
+  source_field: "source"
+  reputation_scores:
+    verified_auditor: 95      # Highest trust - verified by external auditor
+    government_data: 90       # High trust - official government data
+    third_party_rating: 85    # Good trust - independent rating agency
+    industry_association: 80  # Good trust - industry body
+    company_report: 70        # Moderate trust - company's own reporting
+    self_reported: 50         # Lower trust - self-reported data
+    unknown: 30               # Low trust - unknown source

@@ -1,0 +1,105 @@
+## Explanation for Non-JavaScript Developers
+
+Let me explain this code in simple terms, as if you're new to programming:
+
+### What is this file?
+Think of this as a **"Blueprint for ERP Connectors"** - like a recipe that all specific connectors must follow.
+
+### Basic Concepts:
+
+**1. Class = Blueprint/Template**
+- Like a cookie cutter that creates similar cookies
+- This `BaseConnector` is the master blueprint
+
+**2. Constructor = Setup Instructions**
+```javascript
+constructor(config) {
+    super();
+    this.config = config;
+    this.isConnected = false;
+    this.name = this.constructor.name;
+}
+```
+- When a new connector is created, this sets it up
+- Stores configuration, marks it as "not connected", gives it a name
+
+**3. Methods = Actions/Behaviors**
+- These are things the connector can DO
+- But notice they all say: `throw new Error(...)`
+- This means: **"Child connectors MUST write their own version of this"**
+
+### What this Blueprint Requires:
+
+**Connection Management:**
+- `connect()` - How to connect to the ERP system
+- `disconnect()` - How to disconnect
+- `testConnection()` - How to check if connection works
+
+**Data Operations:**
+- `fetchInvoices()` - Get invoice data
+- `fetchPurchaseOrders()` - Get purchase order data  
+- `fetchEmissions()` - Get environmental data
+- `sendData()` - Send/receive data from ERP
+
+**Data Processing:**
+- `normalizeData()` - Convert ERP-specific data to standard format
+- `validateConfig()` - Check if settings are correct
+
+### Special Features:
+
+**Event System:**
+- Can "shout" when something happens:
+  - `emitError()` - "Hey, something went wrong!"
+  - `emitSuccess()` - "Hey, this worked!"
+
+**Security:**
+- `getStatus()` shows info but hides passwords (shows `***` instead)
+
+**Tracking:**
+- `updateActivity()` - Records when connector was last used
+- `lastActivity` - Remembers the last action time
+
+### Real-World Analogy:
+
+Imagine this as a **"Standard Employee Job Description"** for ERP connectors:
+
+> "All ERP Connector Employees must:
+> - Know how to connect to their specific ERP system
+> - Know how to fetch invoices, purchase orders, and emissions data  
+> - Know how to convert their ERP's data to our standard format
+> - Report errors and successes using our standard system
+> - Keep their activity logs updated"
+
+Then **OdooConnector** and **DatevConnector** would be specific employees who follow this job description but implement the details differently.
+
+---
+
+## Quick Notes for Codebase Understanding
+
+### **baseConnector.js - Abstract Base Class**
+
+**Purpose**: Foundation class that all ERP connectors MUST extend
+
+**Key Architecture:**
+- **Abstract Class**: Cannot be used directly - only through child classes
+- **Template Pattern**: Defines WHAT to do, children define HOW to do it
+- **Event-Driven**: Emits success/error events for monitoring
+
+**Core Responsibilities:**
+1. **Connection Management** - Connect/disconnect/test ERP systems
+2. **Data Fetching** - Get invoices, POs, emissions data  
+3. **Data Normalization** - Convert to unified schema format
+4. **Error Handling** - Standardized error reporting
+5. **Security** - Mask sensitive data in status reports
+
+**Implementation Requirements:**
+- Child classes MUST implement all thrown-error methods
+- Must follow event emission patterns
+- Must handle data normalization to unified schema
+
+**Usage Context:**
+- Extended by `OdooConnector.js`, `DatevConnector.js`, etc.
+- Part of ERP integration layer for supply chain data
+- Enables consistent interface across different financial systems
+
+**Key Design Pattern**: "Template Method Pattern" - defines skeleton, delegates details to subclasses.

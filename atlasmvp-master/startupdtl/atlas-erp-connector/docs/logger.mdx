@@ -1,0 +1,252 @@
+I'll explain this Winston logger configuration line by line. Winston is a popular logging library for Node.js.
+
+## Import Dependencies
+```javascript
+const winston = require('winston');
+const path = require('path');
+```
+- **`winston`**: The logging library that provides structured logging capabilities
+- **`path`**: Node.js built-in module for handling file paths
+
+## Define Log Levels
+```javascript
+const levels = {
+    error: 0,
+    warn: 1,
+    info: 2,
+    debug: 3
+};
+```
+- **Custom level system**: Defines the severity hierarchy
+- **Numeric values**: Lower numbers = higher severity
+- **Order**: error (most severe) → warn → info → debug (least severe)
+- **Usage**: When you set level to 'info', it includes info, warn, and error
+
+## Define Colors for Log Levels
+```javascript
+const colors = {
+    error: 'red',
+    warn: 'yellow',
+    info: 'green',
+    debug: 'blue'
+};
+
+winston.addColors(colors);
+```
+- **Color mapping**: Associates colors with log levels for console output
+- **`winston.addColors(colors)`**: Registers the color scheme with Winston
+
+## Create Logger Instance
+```javascript
+const logger = winston.createLogger({
+    level: process.env.LOG_LEVEL || 'info',
+    levels,
+    format: winston.format.combine(
+        winston.format.timestamp({
+            format: 'YYYY-MM-DD HH:mm:ss'
+        }),
+        winston.format.errors({ stack: true }),
+        winston.format.json()
+    ),
+    defaultMeta: { service: 'atlas-erp-connector' },
+    transports: [
+        // Transport configurations here
+    ]
+});
+```
+
+**Breaking down the configuration:**
+
+### Level Configuration
+```javascript
+level: process.env.LOG_LEVEL || 'info',
+levels,
+```
+- **`level`**: The minimum level to log. 'info' means info, warn, and error will be logged
+- **Environment variable**: Can be overridden by `LOG_LEVEL` environment variable
+- **`levels`**: References our custom levels object defined earlier
+
+### Format Configuration
+```javascript
+format: winston.format.combine(
+    winston.format.timestamp({
+        format: 'YYYY-MM-DD HH:mm:ss'
+    }),
+    winston.format.errors({ stack: true }),
+    winston.format.json()
+),
+```
+- **`winston.format.combine()`**: Merges multiple format functions
+- **`winston.format.timestamp()`**: Adds timestamp to each log entry
+- **`format: 'YYYY-MM-DD HH:mm:ss'`**: Custom timestamp format (Year-Month-Day Hour:Minute:Second)
+- **`winston.format.errors({ stack: true })`**: Includes full error stack traces
+- **`winston.format.json()`**: Outputs logs in JSON format
+
+### Default Metadata
+```javascript
+defaultMeta: { service: 'atlas-erp-connector' },
+```
+- **Adds contextual information**: Every log will include `service: 'atlas-erp-connector'`
+- **Useful for filtering**: In distributed systems, you can filter logs by service
+
+## Transport Configurations
+```javascript
+transports: [
+    // Write all logs with level 'error' and below to error.log
+    new winston.transports.File({
+        filename: path.join('logs', 'error.log'),
+        level: 'error',
+        maxsize: 5242880, // 5MB
+        maxFiles: 5
+    }),
+    // Write all logs to combined.log
+    new winston.transports.File({
+        filename: path.join('logs', 'combined.log'),
+        maxsize: 5242880, // 5MB
+        maxFiles: 5
+    })
+]
+```
+
+**First Transport - Error Log:**
+```javascript
+new winston.transports.File({
+    filename: path.join('logs', 'error.log'),
+    level: 'error',
+    maxsize: 5242880, // 5MB
+    maxFiles: 5
+})
+```
+- **`File` transport**: Writes logs to a file
+- **`path.join('logs', 'error.log')`**: Creates file path 'logs/error.log'
+- **`level: 'error'`**: Only logs errors (most severe only)
+- **`maxsize: 5242880`**: 5MB file size limit before rotation
+- **`maxFiles: 5`**: Keep 5 rotated log files
+
+**Second Transport - Combined Log:**
+```javascript
+new winston.transports.File({
+    filename: path.join('logs', 'combined.log'),
+    maxsize: 5242880, // 5MB
+    maxFiles: 5
+})
+```
+- **No level specified**: Logs all levels (error, warn, info, debug)
+- **`combined.log`**: Contains all log messages
+
+## Console Transport (Development Only)
+```javascript
+if (process.env.NODE_ENV !== 'production') {
+    logger.add(new winston.transports.Console({
+        format: winston.format.combine(
+            winston.format.colorize(),
+            winston.format.simple()
+        )
+    }));
+}
+```
+
+**Conditional Logic:**
+```javascript
+if (process.env.NODE_ENV !== 'production') {
+```
+- **Development-only**: Only add console logging in non-production environments
+- **`process.env.NODE_ENV`**: Common environment variable to detect environment
+
+**Console Transport Configuration:**
+```javascript
+new winston.transports.Console({
+    format: winston.format.combine(
+        winston.format.colorize(),
+        winston.format.simple()
+    )
+})
+```
+- **`Console` transport**: Outputs logs to the console/terminal
+- **`winston.format.colorize()`**: Applies colors to log levels
+- **`winston.format.simple()`**: Human-readable format (instead of JSON)
+
+## Create Logs Directory
+```javascript
+const fs = require('fs');
+const logsDir = path.join(process.cwd(), 'logs');
+if (!fs.existsSync(logsDir)) {
+    fs.mkdirSync(logsDir, { recursive: true });
+}
+```
+
+**Line-by-line:**
+```javascript
+const fs = require('fs');
+```
+- **File system module**: Node.js built-in for file operations
+
+```javascript
+const logsDir = path.join(process.cwd(), 'logs');
+```
+- **`process.cwd()`**: Gets current working directory
+- **`path.join()`**: Creates platform-independent path 'current-directory/logs'
+
+```javascript
+if (!fs.existsSync(logsDir)) {
+    fs.mkdirSync(logsDir, { recursive: true });
+}
+```
+- **`fs.existsSync()`**: Checks if directory exists
+- **`fs.mkdirSync()`**: Creates directory synchronously
+- **`{ recursive: true }`**: Creates parent directories if they don't exist
+
+## Export Logger
+```javascript
+module.exports = logger;
+```
+- **Makes logger available**: Other files can import and use this logger
+
+## Complete Log Output Examples
+
+**JSON Format (File):**
+```json
+{
+  "level": "error",
+  "message": "Connection failed",
+  "service": "atlas-erp-connector",
+  "timestamp": "2024-01-15 14:30:25",
+  "stack": "Error: Connection failed\n    at Object.<anonymous> (...)"
+}
+```
+
+**Console Format (Development):**
+```
+2024-01-15 14:30:25 [ERROR] Connection failed
+```
+
+## Usage Examples
+
+```javascript
+// In other files:
+const logger = require('./logger');
+
+logger.error('Database connection failed', { error: err.message });
+logger.warn('API rate limit approaching');
+logger.info('Server started on port 3000');
+logger.debug('Detailed debugging information');
+```
+
+## Key Winston Concepts:
+
+1. **Levels**: Hierarchical log severity system
+2. **Transports**: Where logs are output (file, console, etc.)
+3. **Formats**: How logs are structured and presented
+4. **Metadata**: Additional contextual information
+5. **Rotation**: Automatic log file management
+
+## Benefits of This Setup:
+
+- **Structured logging**: JSON format for machine parsing
+- **Human-readable**: Colored console output for development
+- **Persistent**: File-based logging for production
+- **Configurable**: Environment-based configuration
+- **Robust**: Error handling and automatic directory creation
+- **Production-ready**: Log rotation and level-based filtering
+
+This logger provides a **professional logging solution** that works well in both development and production environments.

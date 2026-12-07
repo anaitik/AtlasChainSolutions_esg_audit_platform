@@ -1,0 +1,100 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "type": "object",
+    "title": "ESG Schema",
+    "description": "Schema for Environmental, Social, and Governance data",
+    "required": ["energy_use", "emission_tonnes", "supplier", "reporting_period"],
+    "properties": {
+        "energy_use": {
+            "type": "object",
+            "description": "Energy consumption data",
+            "required": ["value", "unit"],
+            "properties": {
+                "value": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Energy consumption value"
+                },
+                "unit": {
+                    "type": "string",
+                    "enum": ["kWh", "MWh", "GWh", "TJ", "BTU"],
+                    "description": "Energy unit"
+                },
+                "source": {
+                    "type": "string",
+                    "description": "Energy source (e.g., renewable, fossil fuel)"
+                }
+            }
+        },
+        "emission_tonnes": {
+            "type": "object",
+            "description": "Greenhouse gas emissions data",
+            "required": ["value", "type"],
+            "properties": {
+                "value": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Emission value in tonnes"
+                },
+                "type": {
+                    "type": "string",
+                    "enum": ["CO2", "CO2e", "CH4", "N2O", "total"],
+                    "description": "Type of emission"
+                },
+                "scope": {
+                    "type": "string",
+                    "enum": ["1", "2", "3"],
+                    "description": "Emission scope (1: direct, 2: indirect, 3: value chain)"
+                }
+            }
+        },
+        "supplier": {
+            "type": "object",
+            "description": "Supplier information",
+            "required": ["name"],
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Supplier name"
+                },
+                "id": {
+                    "type": "string",
+                    "description": "Supplier identifier"
+                },
+                "country": {
+                    "type": "string",
+                    "description": "Supplier country"
+                },
+                "certification": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Environmental certifications"
+                }
+            }
+        },
+        "reporting_period": {
+            "type": "object",
+            "description": "Reporting period information",
+            "required": ["start_date", "end_date"],
+            "properties": {
+                "start_date": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Start date of reporting period (YYYY-MM-DD)"
+                },
+                "end_date": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "End date of reporting period (YYYY-MM-DD)"
+                },
+                "fiscal_year": {
+                    "type": "string",
+                    "description": "Fiscal year"
+                }
+            }
+        }
+    }
+}

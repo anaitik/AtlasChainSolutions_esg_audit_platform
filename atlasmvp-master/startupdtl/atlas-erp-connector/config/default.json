@@ -1,0 +1,45 @@
+{
+    "connectors": [{
+            "name": "odoo",
+            "type": "odoo",
+            "baseUrl": "http://localhost:8069",
+            "database": "odoo",
+            "username": "admin",
+            "password": "admin",
+            "apiVersion": "1.0",
+            "timeout": 30000,
+            "retryAttempts": 3,
+            "retryDelay": 1000,
+            "enabled": true
+        },
+        {
+            "name": "datev",
+            "type": "datev",
+            "baseUrl": "http://localhost:3001",
+            "clientId": "test-client",
+            "clientSecret": "test-secret",
+            "apiKey": "test-api-key",
+            "timeout": 30000,
+            "retryAttempts": 3,
+            "retryDelay": 1000,
+            "enabled": true
+        }
+    ],
+    "server": {
+        "port": 3000,
+        "host": "localhost",
+        "cors": {
+            "origin": "*",
+            "credentials": true
+        }
+    },
+    "logging": {
+        "level": "info",
+        "format": "json"
+    },
+    "data": {
+        "maxRecordsPerRequest": 1000,
+        "cacheTimeout": 300000,
+        "enableCaching": true
+    }
+}

@@ -1,0 +1,349 @@
+I'll explain this NormalizationService code line by line. This is a **centralized service** that handles data transformation from different ERP systems into a unified format.
+
+## Import Dependencies
+```javascript
+const { unifiedSchema } = require('../schemas/unifiedSchema');
+const logger = require('../utils/logger');
+```
+- **`unifiedSchema`**: Joi schema that defines the standardized data structure
+- **`logger`**: For logging normalization operations
+
+## Class Declaration
+```javascript
+class NormalizationService {
+    constructor() {
+        this.normalizers = new Map();
+        this.registerDefaultNormalizers();
+    }
+```
+- **`Map()`**: Creates a key-value store for normalizer functions
+- **Immediate registration**: Calls method to set up default normalizers
+
+## Register Default Normalizers
+```javascript
+    registerDefaultNormalizers() {
+        // Invoice normalizer
+        this.normalizers.set('invoice', this.normalizeInvoice.bind(this));
+
+        // Purchase order normalizer
+        this.normalizers.set('purchase_order', this.normalizePurchaseOrder.bind(this));
+
+        // Emission record normalizer
+        this.normalizers.set('emission_record', this.normalizeEmissionRecord.bind(this));
+    }
+```
+- **`.set(key, value)`**: Stores normalizer functions in the Map
+- **`.bind(this)`**: Ensures `this` context is preserved when functions are called
+
+## Main Normalize Method
+```javascript
+    normalize(rawData, dataType, sourceSystem) {
+        try {
+            if (!this.normalizers.has(dataType)) {
+                throw new Error(`No normalizer found for data type: ${dataType}`);
+            }
+
+            const normalizer = this.normalizers.get(dataType);
+            const normalizedData = normalizer(rawData, sourceSystem);
+
+            // Validate normalized data against schema
+            const { error, value } = unifiedSchema.validate(normalizedData);
+
+            if (error) {
+                logger.error('Data validation failed:', error.details);
+                throw new Error(`Data validation failed: ${error.details.map(d => d.message).join(', ')}`);
+            }
+
+            logger.debug(`Successfully normalized ${dataType} from ${sourceSystem}`);
+            return value;
+        } catch (error) {
+            logger.error(`Normalization failed for ${dataType} from ${sourceSystem}:`, error.message);
+            throw error;
+        }
+    }
+```
+
+**Key Steps:**
+1. **Check for normalizer**: `this.normalizers.has(dataType)`
+2. **Get normalizer function**: `this.normalizers.get(dataType)`
+3. **Execute normalization**: `normalizer(rawData, sourceSystem)`
+4. **Validate against schema**: `unifiedSchema.validate(normalizedData)`
+5. **Return validated data**: Ensures output matches expected format
+
+## Invoice Normalization
+```javascript
+    normalizeInvoice(rawData, sourceSystem) {
+        const baseData = this.extractBaseData(rawData, sourceSystem, 'invoice');
+
+        return {
+            ...baseData,
+            status: this.normalizeStatus(rawData.status || rawData.state, sourceSystem),
+            amount: this.normalizeAmount(rawData.amount || rawData.amount_total),
+            currency: this.normalizeCurrency(rawData.currency || rawData.currency_id),
+            due_date: this.normalizeDate(rawData.due_date || rawData.invoice_date_due || rawData.dueDate),
+            line_items: this.normalizeLineItems(rawData.line_items || rawData.invoice_line_ids || rawData.lineItems)
+        };
+    }
+```
+
+**Field Mapping Logic:**
+- **Multiple source fields**: `rawData.status || rawData.state` - tries different field names
+- **Spread operator**: `...baseData` - includes all common fields
+- **Specialized normalizers**: Each field type has its own normalization method
+
+## Base Data Extraction
+```javascript
+    extractBaseData(rawData, sourceSystem, documentType) {
+        return {
+            supplier_id: this.normalizeSupplierId(rawData, sourceSystem),
+            invoice_id: this.normalizeDocumentId(rawData, sourceSystem),
+            document_type: documentType,
+            source_system: sourceSystem,
+            external_id: this.normalizeExternalId(rawData, sourceSystem),
+            created_at: this.normalizeDate(rawData.created_at || rawData.create_date || rawData.date || rawData.invoiceDate || rawData.orderDate),
+            updated_at: this.normalizeDate(rawData.updated_at || rawData.write_date || new Date().toISOString()),
+            metadata: this.extractMetadata(rawData, sourceSystem)
+        };
+    }
+```
+
+**Common Fields for All Documents:**
+- **supplier_id**: Vendor/supplier identifier
+- **invoice_id**: Document identifier  
+- **document_type**: Type of document (invoice, purchase_order, etc.)
+- **source_system**: Which ERP system it came from
+- **external_id**: Original ID from source system
+- **timestamps**: created_at and updated_at
+- **metadata**: System-specific additional data
+
+## System-Specific Normalizers
+
+### Supplier ID Normalization
+```javascript
+    normalizeSupplierId(rawData, sourceSystem) {
+        switch (sourceSystem) {
+            case 'odoo':
+                return rawData.partner_id ? rawData.partner_id[0].toString() : 'unknown';
+            case 'datev':
+                return rawData.supplierId || rawData.supplier_id || 'unknown';
+            default:
+                return rawData.supplier_id || rawData.supplierId || 'unknown';
+        }
+    }
+```
+
+**Odoo Handling:**
+```javascript
+rawData.partner_id ? rawData.partner_id[0].toString() : 'unknown'
+```
+- **Odoo format**: `partner_id` is an array `[id, display_name]`
+- **`[0]`**: Gets the ID (first element)
+- **`.toString()`**: Ensures string format
+
+### Status Normalization
+```javascript
+    normalizeStatus(status, sourceSystem) {
+        if (!status) return 'pending';
+
+        const statusMaps = {
+            odoo: {
+                'draft': 'pending',
+                'posted': 'approved',
+                'paid': 'paid',
+                'cancel': 'cancelled',
+                'refund': 'cancelled'
+            },
+            datev: {
+                'pending': 'pending',
+                'approved': 'approved',
+                'verified': 'approved',
+                'received': 'approved',
+                'paid': 'paid',
+                'cancelled': 'cancelled',
+                'rejected': 'rejected'
+            }
+        };
+
+        const statusMap = statusMaps[sourceSystem] || {};
+        return statusMap[status] || 'pending';
+    }
+```
+
+**Status Mapping Strategy:**
+- **System-specific maps**: Each ERP has its own status values
+- **Unified output**: Maps to standard statuses: pending, approved, paid, cancelled, rejected
+- **Fallback**: Returns 'pending' for unknown statuses
+
+### Currency Normalization
+```javascript
+    normalizeCurrency(currency) {
+        if (!currency) return 'EUR';
+
+        if (Array.isArray(currency)) {
+            // Handle Odoo format: [id, 'EUR']
+            return currency[1] || 'EUR';
+        }
+
+        if (typeof currency === 'string') {
+            return currency.toUpperCase();
+        }
+
+        return 'EUR';
+    }
+```
+
+**Handles Multiple Formats:**
+- **Odoo arrays**: `[1, 'EUR']` → extracts 'EUR'
+- **Strings**: 'eur' → converts to 'EUR'
+- **Default**: Returns 'EUR' if unknown
+
+### Line Items Normalization
+```javascript
+    normalizeLineItems(lineItems) {
+        if (!lineItems || !Array.isArray(lineItems)) {
+            return [];
+        }
+
+        return lineItems.map(item => {
+            if (typeof item === 'number') {
+                // Handle Odoo format where line items are just IDs
+                return {
+                    item_id: item.toString(),
+                    description: 'Line item',
+                    quantity: 1,
+                    unit_price: 0,
+                    total_price: 0
+                };
+            }
+
+            return {
+                item_id: item.item_id || item.itemId || item.id || 'unknown',
+                description: item.description || item.name || 'Item',
+                quantity: parseFloat(item.quantity || 1),
+                unit_price: parseFloat(item.unit_price || item.unitPrice || 0),
+                total_price: parseFloat(item.total_price || item.totalPrice || 0),
+                emission_factor: item.emission_factor || item.emissionFactor
+            };
+        });
+    }
+```
+
+**Odoo Special Case:**
+```javascript
+if (typeof item === 'number') {
+    // Handle Odoo format where line items are just IDs
+    return {
+        item_id: item.toString(),
+        description: 'Line item',
+        quantity: 1,
+        unit_price: 0,
+        total_price: 0
+    };
+}
+```
+- **Odoo behavior**: Sometimes returns only IDs instead of full objects
+- **Placeholder data**: Creates minimal line item structure
+
+### Metadata Extraction
+```javascript
+    extractMetadata(rawData, sourceSystem) {
+        const metadata = {};
+
+        switch (sourceSystem) {
+            case 'odoo':
+                metadata.odoo_name = rawData.name;
+                metadata.odoo_state = rawData.state;
+                metadata.odoo_ref = rawData.ref || rawData.origin;
+                break;
+            case 'datev':
+                metadata.datev_name = rawData.invoiceNumber || rawData.orderNumber || rawData.emissionId;
+                metadata.datev_status = rawData.status;
+                metadata.supplier_name = rawData.supplierName;
+                break;
+            default:
+                metadata.raw_data = rawData;
+        }
+
+        return metadata;
+    }
+```
+
+**Purpose of Metadata:**
+- **Preserves original data**: Keeps system-specific information
+- **Debugging**: Helps trace back to original records
+- **System identification**: Shows which fields came from which system
+
+## Batch Processing
+```javascript
+    batchNormalize(records, dataType, sourceSystem) {
+        const results = [];
+        const errors = [];
+
+        for (let i = 0; i < records.length; i++) {
+            try {
+                const normalized = this.normalize(records[i], dataType, sourceSystem);
+                results.push(normalized);
+            } catch (error) {
+                errors.push({
+                    index: i,
+                    error: error.message,
+                    rawData: records[i]
+                });
+            }
+        }
+
+        return {
+            results,
+            errors,
+            totalProcessed: records.length,
+            successCount: results.length,
+            errorCount: errors.length
+        };
+    }
+```
+
+**Batch Processing Features:**
+- **Continues on errors**: Doesn't stop entire batch if one record fails
+- **Error tracking**: Records which records failed and why
+- **Progress reporting**: Returns counts for monitoring
+
+## Utility Methods
+```javascript
+    registerNormalizer(dataType, normalizer) {
+        this.normalizers.set(dataType, normalizer);
+        logger.info(`Registered custom normalizer for data type: ${dataType}`);
+    }
+
+    getAvailableNormalizers() {
+        return Array.from(this.normalizers.keys());
+    }
+```
+
+**Extensibility:**
+- **Custom normalizers**: Can add support for new data types
+- **Discovery**: See what normalizers are available
+
+## Module Export
+```javascript
+module.exports = new NormalizationService();
+```
+- **Singleton pattern**: Exports an instance instead of the class
+- **Shared state**: All modules use the same normalization service
+
+## Key Design Patterns:
+
+1. **Strategy Pattern**: Different normalizers for different data types
+2. **Template Method**: Common base data extraction with specialized field handling
+3. **Singleton**: Single instance for the entire application
+4. **Validation**: Schema validation ensures data quality
+5. **Error Resilience**: Continues processing even when individual items fail
+
+## Benefits of This Approach:
+
+- **Consistent Data**: All systems produce the same output format
+- **Maintainable**: System-specific logic is isolated
+- **Extensible**: Easy to add new ERP systems or data types
+- **Reliable**: Validation ensures data quality
+- **Debuggable**: Detailed error information and logging
+
+This normalization service is the **core of data integration** - it transforms disparate ERP system data into a unified format that the rest of the application can work with consistently.

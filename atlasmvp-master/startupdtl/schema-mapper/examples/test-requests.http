@@ -1,0 +1,101 @@
+### Health Check
+GET http://localhost:3000/api/health
+
+### Get ESG Schema
+GET http://localhost:3000/api/schema/esg
+
+### Get Input Schema
+GET http://localhost:3000/api/schema/input
+
+### Map JSON Data
+POST http://localhost:3000/api/map
+Content-Type: application/json
+
+{
+  "data": {
+    "energy_consumption": "1500 kWh",
+    "carbon_emissions": "0.75 tonnes CO2e",
+    "supplier_name": "Green Energy Solutions",
+    "supplier_id": "GES001",
+    "country": "Germany",
+    "reporting_period": "2023-01-01 to 2023-12-31",
+    "certifications": "ISO 14001, LEED Gold",
+    "energy_source": "renewable"
+  }
+}
+
+### Map JSON Data with Custom Rules
+POST http://localhost:3000/api/map
+Content-Type: application/json
+
+{
+  "data": {
+    "power_usage": "2000 kWh",
+    "ghg_footprint": "1.0 tonnes CO2e",
+    "vendor": "Clean Power Inc",
+    "fiscal_year": "2023"
+  },
+  "mapping_rules": {
+    "energy_field": "power_usage",
+    "emission_field": "ghg_footprint",
+    "supplier_field": "vendor",
+    "date_field": "fiscal_year"
+  }
+}
+
+### Map CSV Data
+POST http://localhost:3000/api/map
+Content-Type: application/json
+
+{
+  "data": "energy,emissions,supplier,date\n2000 kWh,1.0 tonnes CO2e,Clean Power Inc,2023",
+  "format": "csv"
+}
+
+### Validate ESG Data
+POST http://localhost:3000/api/validate
+Content-Type: application/json
+
+{
+  "data": {
+    "energy_use": {
+      "value": 1500,
+      "unit": "kWh",
+      "source": "renewable"
+    },
+    "emission_tonnes": {
+      "value": 0.75,
+      "type": "CO2e",
+      "scope": "2"
+    },
+    "supplier": {
+      "name": "Green Energy Solutions",
+      "id": "GES001",
+      "country": "Germany",
+      "certification": ["ISO 14001", "LEED Gold"]
+    },
+    "reporting_period": {
+      "start_date": "2023-01-01",
+      "end_date": "2023-12-31",
+      "fiscal_year": "2023"
+    }
+  },
+  "schema_type": "esg"
+}
+
+### Validate Invalid Data
+POST http://localhost:3000/api/validate
+Content-Type: application/json
+
+{
+  "data": {
+    "energy_use": {
+      "value": "invalid",
+      "unit": "invalid_unit"
+    },
+    "emission_tonnes": {
+      "value": -5
+    }
+  },
+  "schema_type": "esg"
+}

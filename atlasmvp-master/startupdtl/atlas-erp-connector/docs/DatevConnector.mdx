@@ -1,0 +1,423 @@
+I'll explain this DatevConnector code line by line in detail. This is a **concrete implementation** that extends the BaseConnector.
+
+## Import Dependencies
+```javascript
+const BaseConnector = require('./BaseConnector');
+const axios = require('axios');
+const { v4: uuidv4 } = require('uuid');
+const moment = require('moment');
+const logger = require('../utils/logger');
+```
+- **`BaseConnector`**: Imports the parent class we're extending
+- **`axios`**: HTTP client for making API requests
+- **`{ v4: uuidv4 }`**: Imports UUID v4 generator for creating unique IDs
+- **`moment`**: Date manipulation library
+- **`logger`**: Custom logging utility
+
+## Class Declaration
+```javascript
+class DatevConnector extends BaseConnector {
+```
+- **`extends BaseConnector`**: Inherits all methods and properties from BaseConnector
+
+## Constructor
+```javascript
+    constructor(config) {
+        super(config);
+        this.accessToken = null;
+        this.tokenExpiry = null;
+    }
+```
+- **`super(config)`**: Calls parent class constructor with config
+- **`this.accessToken`**: Stores authentication token
+- **`this.tokenExpiry`**: Stores when token expires
+
+## Configuration Validation
+```javascript
+    validateConfig(config) {
+        const required = ['baseUrl', 'clientId', 'clientSecret', 'apiKey'];
+        const missing = required.filter(field => !config[field]);
+
+        if (missing.length > 0) {
+            throw new Error(`Missing required Datev configuration: ${missing.join(', ')}`);
+        }
+
+        return true;
+    }
+```
+- **`required`**: Array of required configuration fields
+- **`filter()`**: Creates array of missing required fields
+- **`!config[field]`**: Checks if field is missing or falsy
+- **`throw new Error()`**: Throws error if configuration is invalid
+
+## Connection Method
+```javascript
+    async connect() {
+        try {
+            this.validateConfig(this.config);
+
+            // Mock authentication - in real implementation, this would be OAuth2 flow
+            const authResponse = await this.authenticate();
+
+            if (authResponse.access_token) {
+                this.accessToken = authResponse.access_token;
+                this.tokenExpiry = moment().add(authResponse.expires_in, 'seconds').toDate();
+                this.isConnected = true;
+                this.updateActivity();
+                this.emitSuccess('connect');
+                logger.info(`Connected to Datev API: ${this.config.baseUrl}`);
+                return true;
+            } else {
+                throw new Error('Authentication failed');
+            }
+        } catch (error) {
+            this.emitError(error, 'connect');
+            throw error;
+        }
+    }
+```
+- **`try/catch`**: Error handling pattern
+- **`this.validateConfig()`**: Validates configuration first
+- **`await this.authenticate()`**: Calls authentication method
+- **`moment().add()`**: Calculates token expiry time
+- **`this.emitSuccess()`**: Emits success event to parent class
+
+## Authentication Method
+```javascript
+    async authenticate() {
+        try {
+            const response = await axios.post(`${this.config.baseUrl}/oauth/token`, {
+                grant_type: 'client_credentials',
+                client_id: this.config.clientId,
+                client_secret: this.config.clientSecret,
+                scope: 'read write'
+            }, {
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-API-Key': this.config.apiKey
+                },
+                timeout: this.config.timeout || 30000
+            });
+
+            return response.data;
+        } catch (error) {
+            // Mock successful authentication for demo purposes
+            logger.warn('Datev authentication failed, using mock token');
+            return {
+                access_token: 'mock-datev-token-' + uuidv4(),
+                token_type: 'Bearer',
+                expires_in: 3600
+            };
+        }
+    }
+```
+- **`axios.post()`**: Makes HTTP POST request for authentication
+- **OAuth2 parameters**: Standard OAuth2 client credentials flow
+- **Headers**: Includes API key and content type
+- **Fallback**: Returns mock data if real authentication fails
+- **`uuidv4()`**: Generates unique mock token
+
+## Disconnection Method
+```javascript
+    async disconnect() {
+        try {
+            this.accessToken = null;
+            this.tokenExpiry = null;
+            this.isConnected = false;
+            this.emitSuccess('disconnect');
+            logger.info('Disconnected from Datev');
+            return true;
+        } catch (error) {
+            this.emitError(error, 'disconnect');
+            throw error;
+        }
+    }
+```
+- **Cleanup**: Resets connection state variables
+- **Event emission**: Notifies about successful disconnection
+
+## Connection Test
+```javascript
+    async testConnection() {
+        try {
+            if (!this.isConnected) {
+                await this.connect();
+            }
+
+            // Test by making a simple API call
+            const response = await this.makeApiCall('/api/v1/health', 'GET');
+            return response && response.status === 200;
+        } catch (error) {
+            // For mock implementation, always return true
+            logger.warn('Datev connection test failed, but continuing with mock data');
+            return true;
+        }
+    }
+```
+- **Lazy connection**: Connects if not already connected
+- **Health check**: Tests API endpoint
+- **Graceful failure**: Returns true even if test fails (for demo)
+
+## API Call Wrapper
+```javascript
+    async makeApiCall(endpoint, method = 'GET', data = null) {
+        if (!this.isConnected) {
+            await this.connect();
+        }
+
+        try {
+            const config = {
+                method,
+                url: `${this.config.baseUrl}${endpoint}`,
+                headers: {
+                    'Authorization': `Bearer ${this.accessToken}`,
+                    'Content-Type': 'application/json',
+                    'X-API-Key': this.config.apiKey
+                },
+                timeout: this.config.timeout || 30000
+            };
+
+            if (data) {
+                config.data = data;
+            }
+
+            const response = await axios(config);
+            return response;
+        } catch (error) {
+            // For mock implementation, return mock data instead of failing
+            logger.warn(`Datev API call failed: ${error.message}, returning mock data`);
+            return this.getMockResponse(endpoint, method);
+        }
+    }
+```
+- **Auto-connect**: Ensures connection before API call
+- **Request configuration**: Sets up headers, timeout, method
+- **Bearer token**: Includes authentication in Authorization header
+- **Mock fallback**: Returns mock data if real API fails
+
+## Mock Data Generation
+```javascript
+    getMockResponse(endpoint, method) {
+        const mockData = this.generateMockData(endpoint);
+        return {
+            status: 200,
+            data: mockData
+        };
+    }
+
+    generateMockData(endpoint) {
+        if (endpoint.includes('/invoices')) {
+            return this.generateMockInvoices();
+        } else if (endpoint.includes('/purchase-orders')) {
+            return this.generateMockPurchaseOrders();
+        } else if (endpoint.includes('/emissions')) {
+            return this.generateMockEmissions();
+        } else if (endpoint.includes('/health')) {
+            return { status: 'healthy', timestamp: new Date().toISOString() };
+        }
+
+        return { message: 'Mock response from Datev' };
+    }
+```
+- **Endpoint routing**: Generates different mock data based on URL
+- **Simulates real API**: Returns structured response object
+
+## Mock Invoice Generation
+```javascript
+    generateMockInvoices() {
+        const invoices = [];
+        for (let i = 1; i <= 10; i++) {
+            invoices.push({
+                id: `DATEV-INV-${i.toString().padStart(4, '0')}`,
+                invoiceNumber: `INV-2024-${i.toString().padStart(4, '0')}`,
+                supplierId: `SUP-${(i % 5) + 1}`,
+                supplierName: `Supplier ${(i % 5) + 1}`,
+                amount: (Math.random() * 10000 + 1000).toFixed(2),
+                currency: 'EUR',
+                invoiceDate: moment().subtract(Math.floor(Math.random() * 30), 'days').format('YYYY-MM-DD'),
+                dueDate: moment().add(Math.floor(Math.random() * 30), 'days').format('YYYY-MM-DD'),
+                status: ['pending', 'approved', 'paid', 'cancelled'][Math.floor(Math.random() * 4)],
+                lineItems: [{
+                    itemId: `ITEM-${i}`,
+                    description: `Product/Service ${i}`,
+                    quantity: Math.floor(Math.random() * 10) + 1,
+                    unitPrice: (Math.random() * 1000 + 100).toFixed(2),
+                    totalPrice: (Math.random() * 5000 + 500).toFixed(2)
+                }]
+            });
+        }
+        return invoices;
+    }
+```
+- **`for` loop**: Creates 10 mock invoices
+- **`padStart(4, '0')`**: Formats numbers with leading zeros (0001, 0002)
+- **`Math.random()`**: Generates random data for demo purposes
+- **`moment().subtract()`**: Creates realistic dates in the past
+- **Array indexing**: Randomly selects status from array
+
+## Data Fetching Methods
+```javascript
+    async fetchInvoices(filters = {}) {
+        try {
+            const queryParams = this.buildQueryParams(filters);
+            const response = await this.makeApiCall(`/api/v1/invoices?${queryParams}`, 'GET');
+
+            const invoices = response.data || [];
+            const normalizedInvoices = invoices.map(invoice =>
+                this.normalizeData(invoice, 'invoice')
+            );
+
+            this.emitSuccess('fetchInvoices', { count: normalizedInvoices.length });
+            return normalizedInvoices;
+        } catch (error) {
+            this.emitError(error, 'fetchInvoices');
+            throw error;
+        }
+    }
+```
+- **Filter handling**: Builds query parameters from filters
+- **API call**: Fetches data from Datev (or mock)
+- **`array.map()`**: Transforms each item using normalizeData
+- **Event emission**: Reports success with count
+
+## Query Parameter Builder
+```javascript
+    buildQueryParams(filters) {
+        const params = new URLSearchParams();
+
+        if (filters.dateFrom) params.append('dateFrom', filters.dateFrom);
+        if (filters.dateTo) params.append('dateTo', filters.dateTo);
+        if (filters.supplierId) params.append('supplierId', filters.supplierId);
+        if (filters.status) params.append('status', filters.status);
+        if (filters.amountMin) params.append('amountMin', filters.amountMin);
+        if (filters.amountMax) params.append('amountMax', filters.amountMax);
+        if (filters.limit) params.append('limit', filters.limit);
+        if (filters.offset) params.append('offset', filters.offset);
+
+        return params.toString();
+    }
+```
+- **`URLSearchParams`**: Built-in class for URL parameter handling
+- **Conditional appending**: Only adds parameters that are provided
+- **Proper encoding**: Handles special characters in values
+
+## Data Normalization
+```javascript
+    normalizeData(rawData, dataType) {
+        const baseData = {
+            supplier_id: rawData.supplierId || rawData.supplier_id || 'unknown',
+            invoice_id: rawData.id || rawData.invoiceId || rawData.emissionId || 'unknown',
+            document_type: dataType,
+            source_system: 'datev',
+            external_id: rawData.id || rawData.invoiceId || rawData.emissionId || 'unknown',
+            created_at: moment(rawData.invoiceDate || rawData.orderDate || rawData.date).toISOString(),
+            updated_at: moment().toISOString(),
+            metadata: {
+                datev_name: rawData.invoiceNumber || rawData.orderNumber || rawData.emissionId,
+                datev_status: rawData.status,
+                supplier_name: rawData.supplierName
+            }
+        };
+```
+- **Unified schema**: Creates consistent data structure across all systems
+- **Fallback values**: Uses `||` operator for default values
+- **Date normalization**: Converts all dates to ISO format
+- **Metadata**: Preserves system-specific information
+
+## Type-Specific Normalization
+```javascript
+        switch (dataType) {
+            case 'invoice':
+                return {
+                    ...baseData,
+                    status: this.mapDatevStatus(rawData.status),
+                    amount: parseFloat(rawData.amount || 0),
+                    currency: rawData.currency || 'EUR',
+                    due_date: rawData.dueDate ? moment(rawData.dueDate).toISOString() : null,
+                    line_items: this.normalizeLineItems(rawData.lineItems)
+                };
+```
+- **`switch` statement**: Handles different data types differently
+- **Spread operator**: `...baseData` copies all base properties
+- **`parseFloat()`**: Ensures numbers are properly typed
+- **Conditional dates**: Only includes due_date if it exists
+
+## Status Mapping
+```javascript
+    mapDatevStatus(datevStatus) {
+        const statusMap = {
+            'pending': 'pending',
+            'approved': 'approved',
+            'verified': 'approved',
+            'received': 'approved',
+            'paid': 'paid',
+            'cancelled': 'cancelled',
+            'rejected': 'rejected'
+        };
+
+        return statusMap[datevStatus] || 'pending';
+    }
+```
+- **Status unification**: Maps system-specific statuses to standard ones
+- **Default value**: Returns 'pending' for unknown statuses
+
+## Line Item Normalization
+```javascript
+    normalizeLineItems(lineItems) {
+        if (!lineItems || !Array.isArray(lineItems)) {
+            return [];
+        }
+
+        return lineItems.map(item => ({
+            item_id: item.itemId || item.id,
+            description: item.description,
+            quantity: parseFloat(item.quantity || 0),
+            unit_price: parseFloat(item.unitPrice || 0),
+            total_price: parseFloat(item.totalPrice || 0),
+            emission_factor: item.emissionFactor ? parseFloat(item.emissionFactor) : undefined
+        }));
+    }
+```
+- **Validation**: Checks if lineItems exists and is an array
+- **Type conversion**: Ensures all numbers are floats
+- **Optional fields**: Only includes emission_factor if it exists
+
+## Data Sending Method
+```javascript
+    async sendData(endpoint, data, method = 'POST') {
+        try {
+            if (!this.isConnected) {
+                await this.connect();
+            }
+
+            const response = await this.makeApiCall(endpoint, method, data);
+            this.emitSuccess('sendData', { endpoint, method });
+            return response.data;
+        } catch (error) {
+            this.emitError(error, 'sendData');
+            throw error;
+        }
+    }
+```
+- **Generic data sender**: Can send any data to any endpoint
+- **Auto-connect**: Ensures connection before sending
+- **Event reporting**: Emits success/failure events
+
+## Module Export
+```javascript
+module.exports = DatevConnector;
+```
+- **Exports class**: Makes it available for other modules to use
+
+## Key JavaScript Concepts Demonstrated:
+
+1. **Class Inheritance**: `extends` and `super()`
+2. **Error Handling**: `try/catch` blocks
+3. **Async/Await**: For promise-based operations
+4. **Array Methods**: `map()`, `filter()`, `push()`
+5. **Object Manipulation**: Spread operator, property access
+6. **API Communication**: HTTP requests with axios
+7. **Data Transformation**: Normalization and mapping
+8. **Modular Design**: Separation of concerns
+
+This connector demonstrates a **robust implementation** that handles both real API calls and provides mock data for development/demo purposes.

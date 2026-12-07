@@ -1,0 +1,37 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: esg_reporting
+      POSTGRES_USER: esg_user
+      POSTGRES_PASSWORD: esg_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U esg_user -d esg_reporting"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  reporting-engine:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://esg_user:esg_password@postgres:5432/esg_reporting
+      ENVIRONMENT: production
+      LOG_LEVEL: INFO
+      REPORT_OUTPUT_DIR: /app/reports
+    volumes:
+      - ./reports:/app/reports
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

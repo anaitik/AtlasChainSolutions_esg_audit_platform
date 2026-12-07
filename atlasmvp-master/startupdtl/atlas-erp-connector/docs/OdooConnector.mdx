@@ -1,0 +1,379 @@
+I'll explain this OdooConnector code line by line. This connector implements communication with **Odoo ERP** using XML-RPC API.
+
+## Import Dependencies
+```javascript
+const BaseConnector = require('./BaseConnector');
+const axios = require('axios');
+const { v4: uuidv4 } = require('uuid');
+const moment = require('moment');
+const logger = require('../utils/logger');
+```
+- Same imports as DatevConnector but for Odoo-specific implementation
+
+## Class Declaration
+```javascript
+class OdooConnector extends BaseConnector {
+```
+- **Extends BaseConnector**: Inherits all base functionality
+
+## Constructor
+```javascript
+    constructor(config) {
+        super(config);
+        this.xmlRpcUrl = `${config.baseUrl}/xmlrpc/2`;
+        this.commonEndpoint = `${this.xmlRpcUrl}/common`;
+        this.objectEndpoint = `${this.xmlRpcUrl}/object`;
+        this.uid = null;
+    }
+```
+- **`super(config)`**: Calls parent constructor
+- **XML-RPC URLs**: Sets up Odoo-specific API endpoints
+- **`this.uid`**: Will store user ID after authentication
+
+## Configuration Validation
+```javascript
+    validateConfig(config) {
+        const required = ['baseUrl', 'database', 'username', 'password'];
+        const missing = required.filter(field => !config[field]);
+
+        if (missing.length > 0) {
+            throw new Error(`Missing required Odoo configuration: ${missing.join(', ')}`);
+        }
+
+        return true;
+    }
+```
+- **Odoo-specific requirements**: Database, username, password (instead of API keys)
+- Same validation pattern as DatevConnector
+
+## Connection Method
+```javascript
+    async connect() {
+        try {
+            this.validateConfig(this.config);
+
+            // Authenticate with Odoo
+            const response = await this.callXmlRpc('common', 'authenticate', [
+                this.config.database,
+                this.config.username,
+                this.config.password,
+                {}
+            ]);
+
+            if (response && response.data && response.data.result) {
+                this.uid = response.data.result;
+                this.isConnected = true;
+                this.updateActivity();
+                this.emitSuccess('connect');
+                logger.info(`Connected to Odoo instance: ${this.config.baseUrl}`);
+                return true;
+            } else {
+                throw new Error('Authentication failed');
+            }
+        } catch (error) {
+            this.emitError(error, 'connect');
+            throw error;
+        }
+    }
+```
+- **XML-RPC authentication**: Uses Odoo's authenticate method
+- **Parameters**: database, username, password, empty context
+- **`this.uid`**: Stores the user ID returned by authentication
+
+## XML-RPC Call Method
+```javascript
+    async callXmlRpc(service, method, params = []) {
+        const url = service === 'common' ? this.commonEndpoint : this.objectEndpoint;
+
+        const xmlRpcData = {
+            jsonrpc: '2.0',
+            method: 'call',
+            params: {
+                service,
+                method,
+                args: params
+            },
+            id: uuidv4()
+        };
+
+        try {
+            const response = await axios.post(url, xmlRpcData, {
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                timeout: this.config.timeout || 30000
+            });
+
+            return response;
+        } catch (error) {
+            logger.error(`XML-RPC call failed: ${error.message}`);
+            throw error;
+        }
+    }
+```
+
+**Key XML-RPC Structure:**
+```javascript
+const xmlRpcData = {
+    jsonrpc: '2.0',
+    method: 'call',
+    params: {
+        service,
+        method,
+        args: params
+    },
+    id: uuidv4()
+};
+```
+- **JSON-RPC 2.0**: Standard RPC protocol
+- **`service`**: 'common' for authentication, 'object' for data operations
+- **`method`**: Odoo method to call (authenticate, execute_kw, etc.)
+- **`args`**: Array of parameters for the method
+- **`id`**: Unique request ID using UUID
+
+## Search and Read Method
+```javascript
+    async searchRead(model, domain = [], fields = [], limit = 100, offset = 0) {
+        if (!this.isConnected) {
+            await this.connect();
+        }
+
+        try {
+            const response = await this.callXmlRpc('object', 'execute_kw', [
+                this.config.database,
+                this.uid,
+                this.config.password,
+                model,
+                'search_read', [domain],
+                { fields, limit, offset }
+            ]);
+
+            return response.data.result || [];
+        } catch (error) {
+            this.emitError(error, 'searchRead');
+            throw error;
+        }
+    }
+```
+
+**Odoo execute_kw parameters:**
+```javascript
+[
+    this.config.database,    // Database name
+    this.uid,               // User ID from authentication
+    this.config.password,   // Password
+    model,                  // Odoo model name ('account.move', 'purchase.order')
+    'search_read',          // Method to call
+    [domain],               // Search domain (filter criteria)
+    { fields, limit, offset } // Options
+]
+```
+- **`search_read`**: Odoo method that combines search and read operations
+- **`domain`**: Array of filter conditions
+- **`fields`**: Array of field names to return
+
+## Fetch Invoices Method
+```javascript
+    async fetchInvoices(filters = {}) {
+        try {
+            const domain = this.buildDomain('account.move', filters);
+            const fields = [
+                'id', 'name', 'partner_id', 'amount_total', 'currency_id',
+                'date', 'invoice_date', 'invoice_date_due', 'state',
+                'invoice_line_ids', 'ref', 'move_type'
+            ];
+
+            const invoices = await this.searchRead('account.move', domain, fields);
+
+            const normalizedInvoices = invoices.map(invoice =>
+                this.normalizeData(invoice, 'invoice')
+            );
+
+            this.emitSuccess('fetchInvoices', { count: normalizedInvoices.length });
+            return normalizedInvoices;
+        } catch (error) {
+            this.emitError(error, 'fetchInvoices');
+            throw error;
+        }
+    }
+```
+
+**Odoo Invoice Model Fields:**
+- **`account.move`**: Odoo model for invoices and journal entries
+- **`partner_id`**: Many2one field to supplier/customer (returns [id, name])
+- **`invoice_line_ids`**: One2many field to invoice lines
+- **`state`**: Current state (draft, posted, paid, cancel)
+
+## Build Domain Method
+```javascript
+    buildDomain(model, filters) {
+        const domain = [];
+
+        if (filters.dateFrom) {
+            domain.push(['date', '>=', filters.dateFrom]);
+        }
+
+        if (filters.dateTo) {
+            domain.push(['date', '<=', filters.dateTo]);
+        }
+
+        if (filters.partnerId) {
+            domain.push(['partner_id', '=', filters.partnerId]);
+        }
+
+        if (filters.state) {
+            domain.push(['state', '=', filters.state]);
+        }
+
+        if (filters.amountMin) {
+            domain.push(['amount_total', '>=', filters.amountMin]);
+        }
+
+        if (filters.amountMax) {
+            domain.push(['amount_total', '<=', filters.amountMax]);
+        }
+
+        return domain;
+    }
+```
+
+**Odoo Domain Format:**
+```javascript
+[
+    ['field_name', 'operator', 'value'],
+    ['date', '>=', '2024-01-01'],
+    ['state', '=', 'posted'],
+    ['amount_total', '>=', 1000]
+]
+```
+- **Array of criteria**: Each condition is an array
+- **Operators**: '=', '!=', '>', '>=', '<', '<=', 'like', 'ilike', 'in', etc.
+
+## Data Normalization
+```javascript
+    normalizeData(rawData, dataType) {
+        const baseData = {
+            supplier_id: rawData.partner_id ? rawData.partner_id[0].toString() : 'unknown',
+            invoice_id: rawData.id.toString(),
+            document_type: dataType,
+            source_system: 'odoo',
+            external_id: rawData.id.toString(),
+            created_at: moment(rawData.create_date || rawData.date).toISOString(),
+            updated_at: moment(rawData.write_date || rawData.date).toISOString(),
+            metadata: {
+                odoo_name: rawData.name,
+                odoo_state: rawData.state,
+                odoo_ref: rawData.ref || rawData.origin
+            }
+        };
+```
+
+**Odoo Field Handling:**
+```javascript
+supplier_id: rawData.partner_id ? rawData.partner_id[0].toString() : 'unknown'
+```
+- **Many2one fields**: In Odoo, `partner_id` returns `[id, display_name]`
+- **`partner_id[0]`**: Gets the ID (first element of array)
+- **`partner_id[1]`**: Would get the display name (second element)
+
+## Type-Specific Normalization
+```javascript
+        switch (dataType) {
+            case 'invoice':
+                return {
+                    ...baseData,
+                    status: this.mapOdooState(rawData.state),
+                    amount: parseFloat(rawData.amount_total || 0),
+                    currency: rawData.currency_id ? rawData.currency_id[1] : 'EUR',
+                    due_date: rawData.invoice_date_due ? moment(rawData.invoice_date_due).toISOString() : null,
+                    line_items: this.normalizeLineItems(rawData.invoice_line_ids)
+                };
+```
+
+**Currency Field Handling:**
+```javascript
+currency: rawData.currency_id ? rawData.currency_id[1] : 'EUR'
+```
+- **`currency_id[1]`**: Gets the currency name (EUR, USD, etc.)
+- **`currency_id[0]`**: Would be the currency ID in Odoo
+
+## Odoo State Mapping
+```javascript
+    mapOdooState(odooState) {
+        const stateMap = {
+            'draft': 'pending',
+            'posted': 'approved',
+            'paid': 'paid',
+            'cancel': 'cancelled',
+            'refund': 'cancelled'
+        };
+
+        return stateMap[odooState] || 'pending';
+    }
+```
+- **Odoo-specific states**: Maps to unified status system
+- **'draft'** → 'pending'
+- **'posted'** → 'approved' (confirmed but not paid)
+- **'paid'** → 'paid'
+- **'cancel'/'refund'** → 'cancelled'
+
+## Line Items Normalization
+```javascript
+    normalizeLineItems(lineItems) {
+        if (!lineItems || !Array.isArray(lineItems)) {
+            return [];
+        }
+
+        // For now, return empty array as line items would require additional API calls
+        // In a real implementation, you would fetch detailed line item data
+        return [];
+    }
+```
+- **Placeholder implementation**: Getting line item details requires additional API calls
+- **In real implementation**: Would call `searchRead` on line models
+
+## Emissions Data (Custom Model)
+```javascript
+    async fetchEmissions(filters = {}) {
+        try {
+            // Assuming a custom emissions model exists in Odoo
+            const domain = this.buildDomain('carbon.emission', filters);
+            const fields = [
+                'id', 'name', 'partner_id', 'emission_amount', 'unit',
+                'date', 'source_document', 'emission_type', 'state'
+            ];
+
+            const emissions = await this.searchRead('carbon.emission', domain, fields);
+            // ... rest of implementation
+        }
+    }
+```
+- **Custom Odoo model**: Assumes `carbon.emission` model exists
+- **Would require**: Custom Odoo module for carbon emissions tracking
+
+## Key Odoo XML-RPC Concepts:
+
+1. **Authentication**: `common.authenticate()` returns user ID
+2. **Model Operations**: `object.execute_kw()` for CRUD operations
+3. **Search Domains**: Array-based filtering system
+4. **Field Format**: Many2one fields return `[id, display_name]`
+5. **Model Names**: Standard Odoo models like `account.move`, `purchase.order`
+
+## Odoo-Specific Challenges:
+
+1. **Line Items**: Require separate API calls for details
+2. **Related Data**: Need to handle Many2one and One2many relationships
+3. **Custom Models**: May need custom Odoo modules for emissions data
+4. **State Management**: Odoo has specific state workflows
+
+## Comparison with DatevConnector:
+
+| Aspect | OdooConnector | DatevConnector |
+|--------|---------------|----------------|
+| **Auth** | Database/username/password | OAuth2 client credentials |
+| **API** | XML-RPC | REST API |
+| **Data Format** | Odoo-specific field structures | Standard JSON objects |
+| **Filtering** | Domain arrays | Query parameters |
+| **Field Access** | `partner_id[0]` for ID | `supplierId` direct access |
+
+This OdooConnector provides a **real implementation** for Odoo's XML-RPC API, unlike the DatevConnector which was mostly mock data. It handles Odoo's specific data structures and authentication mechanism.

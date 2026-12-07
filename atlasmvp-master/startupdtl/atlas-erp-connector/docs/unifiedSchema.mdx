@@ -1,0 +1,38 @@
+## Codebase Notes: Joi Validation Schemas
+
+### **Purpose**
+- **Data Normalization System** for multi-ERP integration (Odoo, Datev)
+- Standardizes financial + emissions data into consistent format
+- Handles invoices, purchase orders, and sustainability metrics
+
+### **Core Components**
+
+1. **`unifiedSchema`** - Main data structure
+   - Handles 3 document types: `invoice`, `purchase_order`, `emission_record`
+   - Tracks financial data + CO2 emissions in single format
+   - Conditional validation: emissions required only for `emission_record`
+   - Supports line items with pricing + emission factors
+
+2. **`externalDataSchema`** - Input validation
+   - Validates incoming data from external ERP systems
+   - Currently supports: `odoo`, `datev`
+
+3. **`apiResponseSchema`** - Output standardization
+   - Consistent API response format
+   - Handles single documents or arrays
+   - Includes success flags and error handling
+
+### **Key Features**
+- **ESG Integration**: Combines financial + environmental data
+- **Multi-system Support**: Normalizes different ERP formats
+- **Data Lineage**: Tracks `source_system` + `external_id`
+- **Flexibility**: Optional `metadata` for system-specific fields
+- **Precision Handling**: Currency (2 decimals), Emissions (4 decimals)
+
+### **Business Value**
+- Single source of truth for supply chain documents
+- Enables ESG reporting across financial + emissions data
+- Scalable for adding new ERP systems
+- Ensures data quality for compliance/auditing
+
+**Use Case**: Supply chain management system tracking both financial transactions and carbon footprint across multiple business systems.

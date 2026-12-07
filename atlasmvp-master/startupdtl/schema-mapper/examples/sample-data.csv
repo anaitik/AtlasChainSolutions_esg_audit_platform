@@ -1,0 +1,4 @@
+energy,emissions,supplier,date,country,certifications
+2000 kWh,1.0 tonnes CO2e,Clean Power Inc,2023,USA,"ISO 14001, Energy Star"
+1500 MWh,0.8 tonnes CO2e,Wind Energy Corp,2023,Denmark,"ISO 50001"
+500 GWh,0.3 tonnes CO2e,Solar Solutions Ltd,2023,Spain,"LEED Platinum"
